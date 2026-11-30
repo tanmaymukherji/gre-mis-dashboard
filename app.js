@@ -596,12 +596,16 @@ function decodeJwtPayload(token) {
 
 function captureGrameeeSessionTransfer() {
   const currentUrl = new URL(window.location.href);
-  const rawTransfer = currentUrl.searchParams.get(GRAMEEE_SESSION_TRANSFER_PARAM);
+  const fragment = new URLSearchParams(currentUrl.hash.replace(/^#/, ""));
+  const rawTransfer = currentUrl.searchParams.get(GRAMEEE_SESSION_TRANSFER_PARAM)
+    || fragment.get(GRAMEEE_SESSION_TRANSFER_PARAM);
   let parsed = null;
 
   if (rawTransfer) {
     parsed = decodeGrameeeSessionTransfer(rawTransfer);
     currentUrl.searchParams.delete(GRAMEEE_SESSION_TRANSFER_PARAM);
+    fragment.delete(GRAMEEE_SESSION_TRANSFER_PARAM);
+    currentUrl.hash = fragment.toString();
     window.history.replaceState({}, "", currentUrl.toString());
   } else if (window.__grameeeInboundTransferPayload && typeof window.__grameeeInboundTransferPayload === "object") {
     parsed = window.__grameeeInboundTransferPayload;
@@ -9988,7 +9992,10 @@ async function init() {
   bindStaticEvents();
   bindEmbeddedBridge();
   attachGrameeeAuthBridgeListener();
-  captureGrameeeSessionTransfer();
+  const inboundTransfer = captureGrameeeSessionTransfer();
+  if (inboundTransfer?.greSessionToken && inboundTransfer?.greUser) {
+    syncSessionState(inboundTransfer.greUser, normalizeText(inboundTransfer.greSessionToken));
+  }
   const needsGreMisSession = !isSharedFormMode() && !isStandalonePublicFormMode();
 
   let sessionReady = await store.validateUserSession();
