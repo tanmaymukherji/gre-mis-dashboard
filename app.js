@@ -5553,8 +5553,16 @@ function attachGrameeeAuthBridgeListener() {
     const sharedUser = event?.detail?.user || null;
 
     if (!sharedUser) {
-      if (state.userSession) {
-        await store.userLogout().catch(() => null);
+      // Root sessions are deliberately host-only after the S4 migration, so
+      // grameee.org/auth.js cannot see the root cookie while running on GRE.
+      // Preserve a valid GRE-scoped session instead of treating that expected
+      // absence as a global logout.
+      if (state.userToken) {
+        const greSessionReady = await store.validateUserSession().catch(() => false);
+        if (greSessionReady) {
+          await refreshAll();
+          return;
+        }
       }
       renderAuthState();
       renderSubmissionViews();
