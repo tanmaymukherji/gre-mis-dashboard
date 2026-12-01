@@ -596,16 +596,12 @@ function decodeJwtPayload(token) {
 
 function captureGrameeeSessionTransfer() {
   const currentUrl = new URL(window.location.href);
-  const fragment = new URLSearchParams(currentUrl.hash.replace(/^#/, ""));
-  const rawTransfer = currentUrl.searchParams.get(GRAMEEE_SESSION_TRANSFER_PARAM)
-    || fragment.get(GRAMEEE_SESSION_TRANSFER_PARAM);
+  const rawTransfer = currentUrl.searchParams.get(GRAMEEE_SESSION_TRANSFER_PARAM);
   let parsed = null;
 
   if (rawTransfer) {
     parsed = decodeGrameeeSessionTransfer(rawTransfer);
     currentUrl.searchParams.delete(GRAMEEE_SESSION_TRANSFER_PARAM);
-    fragment.delete(GRAMEEE_SESSION_TRANSFER_PARAM);
-    currentUrl.hash = fragment.toString();
     window.history.replaceState({}, "", currentUrl.toString());
   } else if (window.__grameeeInboundTransferPayload && typeof window.__grameeeInboundTransferPayload === "object") {
     parsed = window.__grameeeInboundTransferPayload;
@@ -5553,16 +5549,8 @@ function attachGrameeeAuthBridgeListener() {
     const sharedUser = event?.detail?.user || null;
 
     if (!sharedUser) {
-      // Root sessions are deliberately host-only after the S4 migration, so
-      // grameee.org/auth.js cannot see the root cookie while running on GRE.
-      // Preserve a valid GRE-scoped session instead of treating that expected
-      // absence as a global logout.
-      if (state.userToken) {
-        const greSessionReady = await store.validateUserSession().catch(() => false);
-        if (greSessionReady) {
-          await refreshAll();
-          return;
-        }
+      if (state.userSession) {
+        await store.userLogout().catch(() => null);
       }
       renderAuthState();
       renderSubmissionViews();
@@ -10000,10 +9988,7 @@ async function init() {
   bindStaticEvents();
   bindEmbeddedBridge();
   attachGrameeeAuthBridgeListener();
-  const inboundTransfer = captureGrameeeSessionTransfer();
-  if (inboundTransfer?.greSessionToken && inboundTransfer?.greUser) {
-    syncSessionState(inboundTransfer.greUser, normalizeText(inboundTransfer.greSessionToken));
-  }
+  captureGrameeeSessionTransfer();
   const needsGreMisSession = !isSharedFormMode() && !isStandalonePublicFormMode();
 
   let sessionReady = await store.validateUserSession();
