@@ -1732,6 +1732,66 @@ body.public-solution-form-mode #shareSolutionFormBtn {
   margin: 0 0 18px;
 }
 
+.atlas-validation-filters {
+  display: grid;
+  grid-template-columns: minmax(260px, 1.5fr) minmax(180px, 0.75fr) minmax(180px, 0.75fr);
+  gap: 12px;
+  margin: 18px 0;
+}
+
+.atlas-validation-layout {
+  display: grid;
+  grid-template-columns: minmax(300px, 0.85fr) minmax(420px, 1.35fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.atlas-validation-list {
+  max-height: 780px;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.atlas-validation-card {
+  cursor: pointer;
+}
+
+.atlas-validation-card.active {
+  border-color: var(--green);
+  box-shadow: 0 0 0 2px rgba(38, 91, 65, 0.12);
+}
+
+.atlas-validation-editor {
+  min-width: 0;
+}
+
+.atlas-validation-form {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: #fbfdf9;
+}
+
+.atlas-validation-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.atlas-validation-form textarea[name="content"] {
+  min-height: 190px;
+}
+
+.atlas-validation-public-note {
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: #eef5e9;
+  color: #31523d;
+  font-size: 0.86rem;
+}
+
 .qa-suggestion-card {
   display: grid;
   gap: 10px;
@@ -2042,6 +2102,10 @@ body.public-solution-form-mode #shareSolutionFormBtn {
   .panel-large,
   .panel-wide,
   .wide { grid-column: span 1; }
+  .atlas-validation-filters,
+  .atlas-validation-layout,
+  .atlas-validation-form-grid { grid-template-columns: 1fr; }
+  .atlas-validation-list { max-height: none; }
   .dataset-stat-grid,
   .brand-block,
   .auth-links,

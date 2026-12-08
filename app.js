@@ -114,6 +114,12 @@ const state = {
   needDeploymentSuggestions: ["India"],
   adminUserRoleTab: "admin",
   adminDeskTab: "data-sync",
+  atlasValidationReviewId: "",
+  atlasValidationFilters: {
+    search: "",
+    atlas: "all",
+    status: "unvalidated",
+  },
   localSolutionFilters: {
     search: "",
     provider: "all",
@@ -185,6 +191,7 @@ const state = {
       users: [],
       localSolutions: [],
       localNeeds: [],
+      atlasContributions: [],
   },
 };
 
@@ -3253,6 +3260,7 @@ class GreMisStore {
       state.data.users = [];
         state.data.localSolutions = [];
         state.data.localNeeds = [];
+        state.data.atlasContributions = [];
       state.mailTemplates = {
         providerIntroTemplate: DEFAULT_PROVIDER_INTRO_TEMPLATE,
         curatorForwardTemplate: DEFAULT_CURATOR_FORWARD_TEMPLATE,
@@ -3373,6 +3381,15 @@ class GreMisStore {
     state.data.pendingFormSubmissions = ensureList(data.pendingFormSubmissions);
   }
 
+  async loadAdminAtlasSnapshot() {
+    if (!hasAdminLikeAccess()) return;
+    const data = await this.callAdmin("adminAtlasSnapshot", {}, true);
+    state.data.atlasContributions = ensureList(data.contributions);
+    if (state.atlasValidationReviewId && !state.data.atlasContributions.some((item) => item.id === state.atlasValidationReviewId)) {
+      state.atlasValidationReviewId = "";
+    }
+  }
+
   async loadAdminDeskTabSnapshot(tab = state.adminDeskTab || "data-sync") {
     if (!hasAdminLikeAccess()) return;
     if (tab === "data-sync") return this.loadAdminDataSyncSnapshot();
@@ -3381,6 +3398,11 @@ class GreMisStore {
     if (tab === "solutions") return this.loadAdminLocalSolutionsSnapshot();
     if (tab === "needs") return this.loadAdminLocalNeedsSnapshot();
     if (tab === "approvals") return this.loadAdminApprovalsSnapshot();
+    if (tab === "atlas-validation") return this.loadAdminAtlasSnapshot();
+  }
+
+  async reviewAtlasContribution(contributionId, decision, update, reviewNote) {
+    return this.callAdmin("reviewAtlasContribution", { contributionId, decision, update, reviewNote }, true);
   }
 
   async refreshUserDirectory() {
@@ -7043,6 +7065,79 @@ function mergeCommaListValues(currentValue, nextValues) {
   ].map((item) => normalizeText(item)).filter(Boolean)).join(", ");
 }
 
+function atlasDisplayName(slug) {
+  return slug === "himachal-pradesh" ? "Himachal Pradesh" : slug === "jammu-kashmir" ? "Jammu & Kashmir" : slug;
+}
+
+function atlasValidationStatusMeta(status) {
+  return {
+    unvalidated: { label: "New", tone: "warn" },
+    needs_review: { label: "Under review", tone: "info" },
+    validated: { label: "Approved", tone: "good" },
+    declined: { label: "Declined", tone: "bad" },
+  }[status] || { label: status || "Unknown", tone: "info" };
+}
+
+function renderAtlasValidation() {
+  const summary = byId("atlasValidationSummary");
+  const list = byId("atlasValidationList");
+  const editor = byId("atlasValidationEditor");
+  if (!summary || !list || !editor) return;
+  if (!hasAdminLikeAccess()) {
+    summary.innerHTML = "";
+    list.innerHTML = '<div class="empty-state">Admin or moderator access is required to view Atlas submissions.</div>';
+    editor.innerHTML = '<div class="empty-state">Sign in to review a submission.</div>';
+    return;
+  }
+
+  const rows = ensureList(state.data.atlasContributions);
+  const counts = [
+    ["unvalidated", "New"],
+    ["needs_review", "Under review"],
+    ["validated", "Approved"],
+    ["declined", "Declined"],
+  ];
+  summary.innerHTML = counts.map(([status, label]) => `<article class="dataset-stat-card"><span>${esc(label)}</span><strong>${rows.filter((row) => row.validation_status === status).length}</strong></article>`).join("");
+
+  const search = normalizeText(state.atlasValidationFilters.search).toLowerCase();
+  const filtered = rows.filter((row) => {
+    if (state.atlasValidationFilters.atlas !== "all" && row.atlas_slug !== state.atlasValidationFilters.atlas) return false;
+    if (state.atlasValidationFilters.status !== "all" && row.validation_status !== state.atlasValidationFilters.status) return false;
+    if (!search) return true;
+    return [row.title, row.content, row.place_name, row.region_id, row.section_id, row.contributor_name, row.contributor_organization]
+      .map((value) => normalizeText(value).toLowerCase()).some((value) => value.includes(search));
+  });
+  list.innerHTML = filtered.length ? filtered.map((row) => {
+    const meta = atlasValidationStatusMeta(row.validation_status);
+    return `<article class="approval-card atlas-validation-card ${row.id === state.atlasValidationReviewId ? "active" : ""}" data-atlas-review-id="${esc(row.id)}" tabindex="0" role="button">
+      <div class="status-row"><span class="status-pill ${meta.tone}">${esc(meta.label)}</span><span class="status-pill info">${esc(atlasDisplayName(row.atlas_slug))}</span></div>
+      <h4>${esc(row.title)}</h4>
+      <p class="helper-text">${esc(clipText(row.content, 180))}</p>
+      <p class="meta-text">${esc(row.region_id)} · ${esc(row.section_id)} · ${esc(formatDate(row.created_at))}</p>
+    </article>`;
+  }).join("") : '<div class="empty-state">No Atlas submissions match these filters.</div>';
+
+  const selected = rows.find((row) => row.id === state.atlasValidationReviewId);
+  if (!selected) {
+    editor.innerHTML = '<div class="empty-state">Select a submission to review and edit.</div>';
+    return;
+  }
+  const meta = atlasValidationStatusMeta(selected.validation_status);
+  const adminActions = isAdminUser() ? `<div class="card-actions"><button type="submit" class="btn btn-secondary" value="save_review">Save Review</button><button type="submit" class="btn btn-primary" value="approve">Approve and Publish</button><button type="submit" class="btn btn-danger" value="decline">Decline</button></div>` : '<p class="helper-text">Moderator access is read-only for Atlas submissions. An administrator must edit or decide publication.</p>';
+  editor.innerHTML = `<form id="atlasValidationForm" class="atlas-validation-form">
+    <div class="panel-head"><div><p class="eyebrow">Review workspace</p><h3>${esc(selected.title)}</h3></div><span class="status-pill ${meta.tone}">${esc(meta.label)}</span></div>
+    <div class="atlas-validation-public-note">Approving publishes the edited fields below. Saving review changes keeps the submission private. Editing an already approved entry and saving it removes it from public view until it is approved again.</div>
+    <div class="atlas-validation-form-grid"><label><span>Atlas</span><input value="${esc(atlasDisplayName(selected.atlas_slug))}" readonly /></label><label><span>Submitted</span><input value="${esc(formatDate(selected.created_at))}" readonly /></label><label><span>Region / place code</span><input name="region_id" maxlength="120" required value="${esc(selected.region_id)}" /></label><label><span>Section</span><input name="section_id" maxlength="120" required value="${esc(selected.section_id)}" /></label></div>
+    <label><span>Public title</span><input name="title" minlength="3" maxlength="180" required value="${esc(selected.title)}" /></label>
+    <label><span>Public contribution</span><textarea name="content" minlength="10" maxlength="10000" required>${esc(selected.content)}</textarea></label>
+    <div class="atlas-validation-form-grid"><label><span>Place / locality</span><input name="place_name" maxlength="200" value="${esc(selected.place_name)}" /></label><label><span>Evidence classification</span><input name="contribution_type" maxlength="100" required value="${esc(selected.contribution_type)}" /></label><label><span>Contributor name</span><input name="contributor_name" maxlength="160" value="${esc(selected.contributor_name)}" /></label><label><span>Organisation</span><input name="contributor_organization" maxlength="200" value="${esc(selected.contributor_organization)}" /></label></div>
+    <label><span>Source / reference</span><input name="source_reference" maxlength="1000" value="${esc(selected.source_reference)}" /></label>
+    <label><span>Internal review note</span><textarea name="review_note" maxlength="2000">${esc(selected.validation_note)}</textarea></label>
+    <input type="hidden" name="contribution_id" value="${esc(selected.id)}" />
+    <p id="atlasValidationStatus" class="helper-text"></p>${adminActions}
+  </form>`;
+}
+
 function renderAdminQueue() {
   const pendingNeedsList = byId("pendingNeedsList");
   const pendingUpdatesList = byId("pendingUpdatesList");
@@ -8010,6 +8105,7 @@ async function rerender(options = {}) {
   renderNeedDetail();
   renderWorkbench();
   renderAdminQueue();
+  renderAtlasValidation();
   renderUserManagement();
   renderLocalSolutionManagement();
   renderLocalNeedManagement();
@@ -8045,6 +8141,7 @@ async function refreshAll() {
     state.data.users = [];
     state.data.localSolutions = [];
     state.data.localNeeds = [];
+    state.data.atlasContributions = [];
     state.mailTemplates = {
       providerIntroTemplate: DEFAULT_PROVIDER_INTRO_TEMPLATE,
       curatorForwardTemplate: DEFAULT_CURATOR_FORWARD_TEMPLATE,
@@ -8318,6 +8415,65 @@ function bindStaticEvents() {
       await rerender({ includeMatches: false });
     }));
   });
+
+  byId("refreshAtlasValidationBtn")?.addEventListener("click", safeAsync(async () => {
+    await store.loadAdminAtlasSnapshot();
+    renderAtlasValidation();
+    toast("Atlas validation queue refreshed.");
+  }));
+  byId("atlasValidationSearch")?.addEventListener("input", (event) => {
+    state.atlasValidationFilters.search = event.target.value;
+    renderAtlasValidation();
+  });
+  byId("atlasValidationAtlasFilter")?.addEventListener("change", (event) => {
+    state.atlasValidationFilters.atlas = event.target.value;
+    state.atlasValidationReviewId = "";
+    renderAtlasValidation();
+  });
+  byId("atlasValidationStatusFilter")?.addEventListener("change", (event) => {
+    state.atlasValidationFilters.status = event.target.value;
+    state.atlasValidationReviewId = "";
+    renderAtlasValidation();
+  });
+  const selectAtlasSubmission = (event) => {
+    const card = event.target.closest("[data-atlas-review-id]");
+    if (!card) return;
+    state.atlasValidationReviewId = card.dataset.atlasReviewId || "";
+    renderAtlasValidation();
+  };
+  byId("atlasValidationList")?.addEventListener("click", selectAtlasSubmission);
+  byId("atlasValidationList")?.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    selectAtlasSubmission(event);
+  });
+  document.addEventListener("submit", safeAsync(async (event) => {
+    if (event.target.id !== "atlasValidationForm") return;
+    event.preventDefault();
+    if (!isAdminUser()) throw new Error("Admin login required to review Atlas submissions.");
+    const form = event.target;
+    const data = new FormData(form);
+    const decision = event.submitter?.value || "save_review";
+    const contributionId = normalizeText(data.get("contribution_id"));
+    const update = {
+      region_id: normalizeText(data.get("region_id")),
+      section_id: normalizeText(data.get("section_id")),
+      title: normalizeText(data.get("title")),
+      content: normalizeText(data.get("content")),
+      place_name: normalizeText(data.get("place_name")),
+      contribution_type: normalizeText(data.get("contribution_type")),
+      source_reference: normalizeText(data.get("source_reference")),
+      contributor_name: normalizeText(data.get("contributor_name")),
+      contributor_organization: normalizeText(data.get("contributor_organization")),
+    };
+    const status = byId("atlasValidationStatus");
+    if (status) status.textContent = decision === "approve" ? "Approving and publishing…" : decision === "decline" ? "Declining…" : "Saving review…";
+    await store.reviewAtlasContribution(contributionId, decision, update, normalizeText(data.get("review_note")));
+    await store.loadAdminAtlasSnapshot();
+    state.atlasValidationReviewId = "";
+    renderAtlasValidation();
+    toast(decision === "approve" ? "Atlas contribution approved and published." : decision === "decline" ? "Atlas contribution declined." : "Atlas review saved; submission remains private.");
+  }));
 
   byId("statusFilter")?.addEventListener("change", (event) => {
     state.filters.status = event.target.value;

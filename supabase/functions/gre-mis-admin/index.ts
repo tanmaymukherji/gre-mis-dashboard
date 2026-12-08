@@ -7157,6 +7157,102 @@ async function getAdminApprovalsSnapshot() {
   };
 }
 
+async function getAdminAtlasSnapshot() {
+  const { data, error } = await adminClient
+    .from("atlas_contributions")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(1000);
+  if (error) throw new Error(error.message);
+  return { ok: true, contributions: data || [] };
+}
+
+function atlasReviewText(
+  value: unknown,
+  field: string,
+  options: { min?: number; max: number; required?: boolean },
+) {
+  const text = requireString(value);
+  if (options.required && !text) throw new Error(`${field} is required.`);
+  if (text && options.min && text.length < options.min) {
+    throw new Error(`${field} must contain at least ${options.min} characters.`);
+  }
+  if (text.length > options.max) throw new Error(`${field} must not exceed ${options.max} characters.`);
+  return text;
+}
+
+async function reviewAtlasContribution(
+  contributionId: string,
+  decision: string,
+  update: Record<string, unknown>,
+  reviewNote: string,
+  actor: { id: string; email: string },
+) {
+  const normalizedDecision = requireString(decision).toLowerCase();
+  if (!["save_review", "approve", "decline"].includes(normalizedDecision)) {
+    throw new Error("Invalid Atlas review decision.");
+  }
+  const normalizedId = requireString(contributionId);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(normalizedId)) {
+    throw new Error("A valid Atlas contribution is required.");
+  }
+
+  const { data: existing, error: existingError } = await adminClient
+    .from("atlas_contributions")
+    .select("*")
+    .eq("id", normalizedId)
+    .single();
+  if (existingError || !existing) throw new Error(existingError?.message || "Atlas contribution not found.");
+
+  const now = new Date().toISOString();
+  const nextStatus = normalizedDecision === "approve"
+    ? "validated"
+    : normalizedDecision === "decline"
+    ? "declined"
+    : "needs_review";
+  const actorId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(actor.id)
+    ? actor.id
+    : null;
+  const patch: Record<string, unknown> = {
+    region_id: atlasReviewText(update.region_id, "Region", { max: 120, required: true }),
+    section_id: atlasReviewText(update.section_id, "Section", { max: 120, required: true }),
+    title: atlasReviewText(update.title, "Title", { min: 3, max: 180, required: true }),
+    content: atlasReviewText(update.content, "Contribution", { min: 10, max: 10000, required: true }),
+    place_name: atlasReviewText(update.place_name, "Place", { max: 200 }),
+    contribution_type: atlasReviewText(update.contribution_type, "Evidence classification", { min: 2, max: 100, required: true }),
+    source_reference: atlasReviewText(update.source_reference, "Source", { max: 1000 }),
+    contributor_name: atlasReviewText(update.contributor_name, "Contributor name", { max: 160 }),
+    contributor_organization: atlasReviewText(update.contributor_organization, "Contributor organisation", { max: 200 }),
+    validation_status: nextStatus,
+    validation_note: atlasReviewText(reviewNote, "Review note", { max: 2000 }),
+    validated_at: normalizedDecision === "approve" ? now : null,
+    validated_by: normalizedDecision === "approve" ? actorId : null,
+    updated_at: now,
+  };
+
+  const { data: updated, error: updateError } = await adminClient
+    .from("atlas_contributions")
+    .update(patch)
+    .eq("id", normalizedId)
+    .select("*")
+    .single();
+  if (updateError || !updated) throw new Error(updateError?.message || "Atlas contribution could not be updated.");
+
+  const { error: auditError } = await adminClient
+    .from("atlas_contribution_moderation_events")
+    .insert({
+      contribution_id: normalizedId,
+      action: normalizedDecision,
+      actor_id: actorId,
+      actor_email: requireString(actor.email).toLowerCase() || null,
+      review_note: patch.validation_note,
+      before_data: existing,
+      after_data: updated,
+    });
+  if (auditError) throw new Error(`Atlas moderation audit failed: ${auditError.message}`);
+  return { ok: true, contribution: updated };
+}
+
 async function getAdminLocalSolutionsSnapshot() {
   const [{ data, error }, { data: syncLinks, error: syncLinksError }] = await Promise.all([
     adminClient
@@ -13960,6 +14056,24 @@ Deno.serve(async (req) => {
 
     if (action === "adminApprovalsSnapshot") {
       return jsonResponse(await getAdminApprovalsSnapshot());
+    }
+
+    if (action === "adminAtlasSnapshot") {
+      return jsonResponse(await getAdminAtlasSnapshot());
+    }
+
+    if (action === "reviewAtlasContribution") {
+      assertRoles(userCtx, ["admin"], "Admin login required to review Atlas submissions.");
+      const updateData = payload.update && typeof payload.update === "object"
+        ? payload.update as Record<string, unknown>
+        : {};
+      return jsonResponse(await reviewAtlasContribution(
+        requireString(payload.contributionId),
+        requireString(payload.decision),
+        updateData,
+        requireString(payload.reviewNote),
+        { id: requireString(userCtx.user.id), email: adminActorEmail },
+      ));
     }
 
     if (action === "adminLocalSolutionsSnapshot") {

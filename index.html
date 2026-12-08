@@ -30,7 +30,7 @@
   <script src="https://grameee.org/supabase-config.js?v=20260519gre1"></script>
   <script src="https://grameee.org/auth.js?v=20260614a" defer></script>
   <script src="./config.js?v=20260617gre01"></script>
-  <link rel="stylesheet" href="./styles.css?v=20260617gre01" />
+  <link rel="stylesheet" href="./styles.css?v=20261207atlas1" />
 </head>
 <body>
   <header class="grameee-site-header">
@@ -744,6 +744,7 @@
           <button type="button" class="btn btn-secondary" data-admin-desk-tab="solutions">Desk - Solutions</button>
           <button type="button" class="btn btn-secondary" data-admin-desk-tab="needs">Desk - Needs</button>
           <button type="button" class="btn btn-secondary" data-admin-desk-tab="approvals">Desk - Approvals</button>
+          <button type="button" class="btn btn-secondary" data-admin-desk-tab="atlas-validation">Atlas Validation</button>
         </div>
         <div class="admin-grid admin-grid-main">
           <section class="panel admin-sync-panel" data-admin-desk-panel="data-sync">
@@ -988,6 +989,29 @@
               </div>
             </div>
             <div id="pendingFormSubmissionsList" class="stack-list"></div>
+          </section>
+
+          <section class="panel panel-large" data-admin-desk-panel="atlas-validation">
+            <div class="panel-head">
+              <div>
+                <p class="eyebrow">Bioregional Atlas</p>
+                <h3>Submission Review and Approval</h3>
+                <p class="helper-text">Review community evidence, edit the public version, and approve it for publication in the relevant Atlas.</p>
+              </div>
+              <div class="card-actions">
+                <button id="refreshAtlasValidationBtn" type="button" class="btn btn-secondary">Refresh Queue</button>
+              </div>
+            </div>
+            <div id="atlasValidationSummary" class="dataset-stat-grid"></div>
+            <div class="atlas-validation-filters">
+              <label><span>Search</span><input id="atlasValidationSearch" type="search" placeholder="Title, place, contributor, region or section" /></label>
+              <label><span>Atlas</span><select id="atlasValidationAtlasFilter"><option value="all">All atlases</option><option value="jammu-kashmir">Jammu &amp; Kashmir</option><option value="himachal-pradesh">Himachal Pradesh</option></select></label>
+              <label><span>Status</span><select id="atlasValidationStatusFilter"><option value="all">All statuses</option><option value="unvalidated">New</option><option value="needs_review">Under review</option><option value="validated">Approved</option><option value="declined">Declined</option></select></label>
+            </div>
+            <div class="atlas-validation-layout">
+              <div id="atlasValidationList" class="stack-list atlas-validation-list"></div>
+              <div id="atlasValidationEditor" class="atlas-validation-editor"><div class="empty-state">Select a submission to review.</div></div>
+            </div>
           </section>
 
           <section class="panel panel-large" data-admin-desk-panel="data-sync">
@@ -1462,6 +1486,6 @@
     </form>
   </dialog>
 
-  <script src="./app.js?v=202611191430"></script>
+  <script src="./app.js?v=20261207atlas1"></script>
 </body>
 </html>
