@@ -7071,6 +7071,7 @@ function atlasDisplayName(slug) {
     "jammu-kashmir": "Jammu & Kashmir",
     uttarakhand: "Uttarakhand",
     ladakh: "Ladakh",
+    "uttar-pradesh": "Uttar Pradesh",
   }[slug] || slug;
 }
 
