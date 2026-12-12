@@ -7066,7 +7066,12 @@ function mergeCommaListValues(currentValue, nextValues) {
 }
 
 function atlasDisplayName(slug) {
-  return slug === "himachal-pradesh" ? "Himachal Pradesh" : slug === "jammu-kashmir" ? "Jammu & Kashmir" : slug;
+  return {
+    "himachal-pradesh": "Himachal Pradesh",
+    "jammu-kashmir": "Jammu & Kashmir",
+    uttarakhand: "Uttarakhand",
+    ladakh: "Ladakh",
+  }[slug] || slug;
 }
 
 function atlasValidationStatusMeta(status) {
