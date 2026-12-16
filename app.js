@@ -7073,6 +7073,7 @@ function atlasDisplayName(slug) {
     ladakh: "Ladakh",
     "uttar-pradesh": "Uttar Pradesh",
     bihar: "Bihar",
+    jharkhand: "Jharkhand",
   }[slug] || slug;
 }
 
